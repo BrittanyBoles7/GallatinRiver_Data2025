@@ -1,0 +1,215 @@
+---
+title: "SUNA V2 data correction"
+primary author: Dr. Rob Payn
+secondary author: Russell Conti
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(echo = FALSE)
+
+```
+
+Generated from R markdown file *./02_protocol/code/`r knitr::current_input()`*, last compiled on `r format(Sys.time(), format = "%Y-%m-%d %H:%M")`
+
+# Introduction
+
+This is data from a deployment of a SUNA probe serial number 1290 at XXX location from startdate to enddate.
+
+# Read data table
+
+```{r}
+#IN YOUR 03_incremental folder MAKE SURE TO ADD A SEPRATE FOLDER WITH THE DATA FILES THAT YOU WANT READ IN. CALL THIS NEW DATA FILE read_files. 
+
+#MAKE SURE TO SET WORKING DIRECTORY TO WHERE YOUR DATA IS STORED. TO SET DIRECTORY GO TO Session -> Set Working Directory -> Choose Directory -> SELECT THE 03_incremental folder IN THE PIPELINE WHERE YOU HAVE SOTRED YOUR DATA.**************************************************************************************
+
+rm(list = ls())
+
+# List all .csv files in the directory
+files <- list.files(path = "./03_incremental/read_files/", pattern = "*.csv", full.names = TRUE)
+
+# Define a function to read in a single file
+read_file <- function(file) {
+  data <- read.table(
+    file = file,
+    skip = 8,
+    sep = ",",
+    header = FALSE,
+    #the col Classes() function used here chooses which col to keep from the original data set. Set col as "NULL" if unwanted. It helps to ref the original data file. 
+    colClasses = c(
+      "character",
+      rep("character", times = 2),
+      "numeric",
+      "numeric",
+      rep("numeric", times = 7)
+    ),
+    col.names = c(
+      "suna_idx",
+      "date",
+      "timeOfDay",
+      "nitrate_orig_uMol",
+      "nitrate_orig_mgL",
+      "nitrate_proc_uMol",
+      "nitrate_proc_mgL",
+      "linear",
+      "constant",
+      "abs_RMSE",
+      "abs_253.92",
+      "abs_349.71"
+    )
+  )
+  return(data)
+}
+
+# Use lapply to apply the function to all files
+data_list <- lapply(files, read_file)
+
+# Combine all data frames into one
+data <- do.call(rbind, data_list)
+
+
+```
+
+Reading a total of `r nrow(data)` records from file *`r file`*.
+
+```{r}
+data <- data[data$nitrate_proc_uMol> 0,]
+
+
+```
+
+Removing records that are below zero because values below zero likely indicate that the SUNA was not in the water when taking these measurements.
+
+```{r}
+
+time <- as.POSIXct(
+  x = paste(data$date, data$timeOfDay),
+  format = "%Y-%m-%d %H:%M:%S",
+  tz = "UTC"
+)
+
+table <- cbind(
+  time = time,
+  data[, 1:length(data)]
+)
+
+table <- table[,-3:-4]
+
+```
+
+# Write data table
+
+```{r}
+
+table$time <- format(
+  x = table$time,
+  format = "%Y%m%dT%H%M%SZ"
+)
+
+file <- "./04_product/suna_data.csv"
+write.table(
+  x = table,
+  file = file,
+  sep = ",",
+  row.names = FALSE,
+  append = TRUE
+)
+
+```
+
+##### Everything below here is focused on data processing for related data model
+
+Simplify `table` for entering data into the related data model
+```{r}
+#check column names from my table data frame
+colnames(table)
+
+#simplify the table to a format that i want in my data model.
+dmtable <- table[,c(-3:-4, -6:-10) ]
+
+#ADD WHAT REF UPDATE IS ASSOCIATED WITH THE ASSOCIATED RETRIEVAL!!!!
+retrieval_idx <- 1
+
+# add a new column named 'ref_update_idx' to dmtable
+dmtable$retrieval_idx <- retrieval_idx
+```
+
+Add the processed SUNA data to the new_data_model.xlsx excel work book in the thats connected to the projects related data model.
+```{r}
+# load the openxlsx package
+library(openxlsx)
+
+# specify the file path
+file <- "C:/Users/russe/OneDrive/Montana_State/Research/Data/DataModel/03_incremental/new_data_model.xlsx"
+
+# load the Excel file into a Workbook object ***Make Sure that the new_data_model.xlsx work book is not open***. IF SO CLOSE IT!
+wb <- loadWorkbook(file)
+
+# read the existing data in the 'readings' sheet
+existing_data <- read.xlsx(wb, sheet = "readings")
+
+# append new data to the existing data
+new_data <- rbind(existing_data, dmtable)
+
+# write the combined data back to the 'readings' sheet
+writeData(wb = wb, sheet = "readings", x = new_data)
+
+# save the changes to the file
+saveWorkbook(wb, file, overwrite = TRUE)
+
+
+```
+
+Data table written to *`r file`*.
+
+Filter data based on deployment device (relates to site location).
+```{r}
+# Assuming 'table' is your data frame and 'frame_header' is the column you want to split by
+list_of_dfs <- split(table, table$frame_header)
+
+# Now, list_of_dfs is a list of data frames. 
+# You can access each data frame like this:
+SUNA1290 <- list_of_dfs[["SATNPRO1290"]]
+SUNA1291 <- list_of_dfs[["SATNPRO1291"]]
+# and so on for other frame_header values
+
+```
+
+# Create data visualization
+
+```{r}
+
+create_plot <- function(file, time, table, y, ylab) {
+  pdf(
+    file = file,
+    width = 8, 
+    height = 4
+  )
+  par(mai = c(1, 1, 0.2, 0.2))
+  attributes(time)$tzone <- "America/Denver"
+  plot.default(
+    x = time,
+    xlab = "Time (US Mountain time zone)",
+    xaxt = "n",
+    y = y,
+    ylab = ylab
+  )
+  axis.POSIXct(
+    x = time,
+    side = 1,
+    format = "%Y-%m-%d %H:%M"
+  )
+  invisible(dev.off())
+}
+# Now you can call the function with the appropriate parameters
+
+#plot that shows original non-processed nitrate data
+create_plot(file = "./04_product/suna_data_Org_nMol_vis.pdf", time, table, y = table$nitrate_orig_uMol, ylab =  bquote("["*Non-processed*NO[3]*"]" ~ "("*mu*mol ~ L^{-1}*")"))
+#plot that shows processed data in nMol 
+create_plot(file = "./04_product/suna_data_nMol_vis.pdf", time, table, y = table$nitrate_proc_uMol, ylab =  bquote("["*NO[3]*"]" ~ "("*mu*mol ~ L^{-1}*")"))
+#plot that shows processed data in mg/L
+create_plot(file = "./04_product/suna_data_mgL_vis.pdf", time, table, y = table$nitrate_proc_mgL, ylab =  bquote("["*NO[3]*"]" ~ "("*mg* ~ L^{-1}*")"))
+
+```
+
+Summary visualization of data written to *`r file`*.

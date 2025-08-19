@@ -1,0 +1,106 @@
+---
+title: "Untitled"
+author: "Russell Conti"
+date: "2024-04-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+The first step in creating a related data base is to upload data (or fake data if it has not been created yet) To read in your data from an excel doc you need to load in the readxl package 
+
+```{r}
+library(readxl)
+```
+
+Then you need to make sure to set your working directory so that way your file can be read in. Go to the ribbon at the top of the screen and select Session -> Set Working Directory -> Choose Directory...
+
+```{r}
+rm(list = ls())
+
+read_excel_sheets <- function(file_path) {
+  # Load the necessary package
+  library(readxl)
+  
+  # Get the names of all sheets in the Excel file
+  sheet_names <- excel_sheets(file_path)
+  
+  # Initialize an empty list to store the data frames
+  df_list <- list()
+  
+  # Loop over the sheet names and read each one into a data frame
+  for (i in seq_along(sheet_names)) {
+    df_list[[sheet_names[i]]] <- read_excel(file_path, sheet = sheet_names[i])
+  }
+  
+  # Return the list of data frames
+  return(df_list)
+}
+
+# Specify the path to your Excel file
+file_path <- "data_model.xlsx"
+
+#MAKE SURE .xlsx IS CLOSE OR FILE CAN NOT BE OPENED
+#reads in each sheet as a data.frame
+dataModel_list <- read_excel_sheets(file_path)
+
+```
+
+SUNA_sites Table
+
+```{r}
+# Install the package if it's not already installed
+if (!require(tibble)) {
+  install.packages("tibble")
+}
+
+# Load the package
+library(tibble)
+
+dataModel_list$SUNA_sites <- 
+  tibble(
+    visit_idx = (rep(1:54, each = 4)), 
+    site_idx = rep(1:4, each = TRUE, times = 54)
+  )
+head(dataModel_list$SUNA_sites)
+```
+
+samples Table
+
+```{r}
+library(lubridate)
+
+dataModel_list$samples <- 
+  tibble(
+    site_idx = rep(1:50, each = 13, times = 4),
+    sample_idx = 1:2600,
+    metric = rep(c("nitrate",
+                   "nitrite",
+                   "ammonium",
+                   "phosphate",
+                   "cloride",
+                "15N_algae",
+                "14C_algae",
+                "15N_pro",
+                "14C_pro",
+                "15N_prim_con",
+                "14C_prim_con",
+                "15N_sec_con",
+                "14C_sec_con"),
+                times = 200),
+    units = rep(c("mg/L", "mg/L","mg/L","mg/L","mg/L","δ15N", "δ14C","δ15N", "δ14C","δ15N", "δ14C","δ15N", "δ14C"),
+    times = 200)
+    
+  )
+    date_time = rep(sample())
+    
+  
+    )
+head(dataModel_list$samples)
+
+```
+
+
+
